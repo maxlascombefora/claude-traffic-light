@@ -28,6 +28,9 @@ final class Light {
     var frame: NSRect { panel.frame }
     /// The screen the Light currently sits on, falling back to the main one while off-screen.
     var screen: NSScreen? { panel.screen ?? NSScreen.main }
+    /// The screen the panel is on. nil while off-screen, so a Last Placement is never recorded
+    /// against a display the Light does not sit on.
+    var panelScreen: NSScreen? { panel.screen }
 
     init(diameter: CGFloat, origin: NSPoint, app: AppDelegate) {
         self.app = app
@@ -85,7 +88,7 @@ final class Light {
     func setDiameterFromMenu(_ diameter: CGFloat) {
         let pin = topLeftAnchor
         setDiameter(diameter, anchor: pin.anchor, unit: pin.unit)
-        app.saveLights()
+        app.lightDidChange(self)
     }
 
     func resetSize() {
@@ -98,12 +101,12 @@ final class Light {
     func resetPosition() {
         guard let screen = screen else { return }
         panel.setFrameOrigin(Light.defaultOrigin(on: screen, size: panel.frame.size))
-        app.saveLights()
+        app.lightDidChange(self)
     }
 
     /// Called when the user finishes dragging the Light.
     func didMove() {
-        app.saveLights()
+        app.lightDidChange(self)
     }
 
     func close() {
@@ -138,22 +141,56 @@ final class Light {
         )
     }
 
-    /// Where a duplicate of this Light should go on `screen`: just down-and-right of the original
-    /// when duplicating onto the same screen, otherwise that screen's default spot. Nudged along
-    /// the diagonal until it isn't sitting exactly on top of an existing Light.
-    func duplicateOrigin(on screen: NSScreen, avoiding taken: [NSRect]) -> NSPoint {
-        let size = LampMetrics.panelSize(diameter: diameter)
-        var candidate = screen == self.screen
-            ? NSPoint(x: frame.minX + Light.duplicateOffset, y: frame.minY - Light.duplicateOffset)
-            : Light.defaultOrigin(on: screen, size: size)
+    /// Where a duplicate of this Light goes on `screen`, and at which Lamp Diameter.
+    ///
+    /// `remembered` is the Last Placement of that display. The duplicate takes that position and
+    /// size. One exception: on the screen of this Light, when a Light already sits at the
+    /// remembered position, the duplicate goes down-and-right of this Light at the size of this
+    /// Light. With no Last Placement, the duplicate goes beside this Light on the same screen, or
+    /// to the default position on another screen. The position moves along the diagonal until
+    /// it is not exactly on top of an existing Light.
+    func duplicatePlacement(on screen: NSScreen,
+                            remembered: (origin: NSPoint, diameter: CGFloat)?,
+                            avoiding taken: [NSRect]) -> (origin: NSPoint, diameter: CGFloat) {
+        func isTaken(_ origin: NSPoint) -> Bool {
+            taken.contains { abs($0.minX - origin.x) < 4 && abs($0.minY - origin.y) < 4 }
+        }
+        let sameScreen = screen == self.screen
 
+        var diameter = self.diameter
+        var candidate = sameScreen
+            ? NSPoint(x: frame.minX + Light.duplicateOffset, y: frame.minY - Light.duplicateOffset)
+            : Light.defaultOrigin(on: screen, size: LampMetrics.panelSize(diameter: diameter))
+
+        if let remembered {
+            let rememberedDiameter = LampMetrics.clamp(remembered.diameter)
+            let spot = Light.clamped(origin: remembered.origin,
+                                     size: LampMetrics.panelSize(diameter: rememberedDiameter),
+                                     on: screen)
+            if !(sameScreen && isTaken(spot)) {
+                diameter = rememberedDiameter
+                candidate = spot
+            }
+        }
+
+        let size = LampMetrics.panelSize(diameter: diameter)
         for _ in 0..<12 {
             let clamped = Light.clamped(origin: candidate, size: size, on: screen)
-            let overlapsExactly = taken.contains { abs($0.minX - clamped.x) < 4 && abs($0.minY - clamped.y) < 4 }
-            if !overlapsExactly { return clamped }
+            if !isTaken(clamped) { return (clamped, diameter) }
             candidate = NSPoint(x: clamped.x - Light.duplicateOffset,
                                 y: clamped.y - Light.duplicateOffset)
         }
-        return Light.clamped(origin: candidate, size: size, on: screen)
+        return (Light.clamped(origin: candidate, size: size, on: screen), diameter)
+    }
+}
+
+extension NSScreen {
+    /// An id for this display that stays the same across launches and reconnects: the display
+    /// UUID from Core Graphics. nil when the system gives none.
+    var displayKey: String? {
+        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue()
+        else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
     }
 }

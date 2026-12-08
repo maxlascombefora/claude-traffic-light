@@ -353,5 +353,30 @@ check(SessionTitle.readDesktop(hostSessionId: "../acct/org/local_abc", desktopDi
 
 try? fm.removeItem(at: titleRoot)
 
+print("last placement:")
+var memory = PlacementMemory()
+let external = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
+check(memory.placement(display: "ext", displayFrame: external) == nil,
+      "no Light has sat on the display => nil")
+memory.record(display: "ext", origin: CGPoint(x: 1612, y: 900), diameter: 40, displayFrame: external)
+let same = memory.placement(display: "ext", displayFrame: external)
+check(same?.origin == CGPoint(x: 1612, y: 900) && same?.diameter == 40,
+      "same arrangement => same position and Lamp Diameter")
+let movedLeft = CGRect(x: -2560, y: 200, width: 2560, height: 1440)
+check(memory.placement(display: "ext", displayFrame: movedLeft)?.origin == CGPoint(x: -2460, y: 1100),
+      "display moved in the arrangement => same offset inside the display")
+memory.record(display: "ext", origin: CGPoint(x: 2000, y: 300), diameter: 64, displayFrame: external)
+let latest = memory.placement(display: "ext", displayFrame: external)
+check(latest?.origin == CGPoint(x: 2000, y: 300) && latest?.diameter == 64,
+      "a later record replaces the earlier one")
+check(memory.placement(display: "laptop", displayFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)) == nil,
+      "each display has its own Last Placement")
+check(PlacementMemory(plist: memory.plist) == memory,
+      "survives a save and a load")
+check(PlacementMemory(plist: ["ext": ["x": 1.0, "y": 2.0]]).has(display: "ext") == false,
+      "an entry with a missing field is dropped")
+check(PlacementMemory(plist: nil) == PlacementMemory(),
+      "nothing saved => empty")
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

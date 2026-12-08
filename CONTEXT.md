@@ -102,6 +102,13 @@ can sit on each display, or several on one. There is always at least one; closin
 not offered.
 _Avoid_: copy, clone, window, instance.
 
+**Last Placement**:
+The position and Lamp Diameter a Light most recently had on one display. Each display has its own.
+It changes when I move or resize a Light on that display, or add a Light to it. A Light I add to a
+display starts from its Last Placement, so a display I reconnect gets its Light back where it was.
+Remembered across launches. It outlives a closed Light and a disconnected display.
+_Avoid_: saved position (that is the position of a Light that is open now), default position.
+
 **Lamp Diameter**:
 The size of one lamp, and the only dimension of the Light I can change. Everything else —
 padding, corner rounding, glow — is proportional to it, so resizing is a uniform scale: the

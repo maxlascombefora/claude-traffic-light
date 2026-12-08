@@ -273,15 +273,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// one can't be closed, or the app would be running with nothing to right-click.
     var canCloseLights: Bool { lights.count > 1 }
 
-    /// Add another Light showing the same Status, positioned by `source` (beside itself on the
-    /// same screen, or at the default spot on another).
+    /// Add another Light showing the same Status on `screen`. It takes the Last Placement of that
+    /// display (position and Lamp Diameter) when there is one. If not, `source` gives the
+    /// position: beside itself on the same screen, or the default position on another.
     func duplicate(_ source: Light, on screen: NSScreen?) {
         guard let screen = screen ?? source.screen ?? NSScreen.main else { return }
-        let origin = source.duplicateOrigin(on: screen, avoiding: lights.map(\.frame))
-        let light = Light(diameter: source.diameter, origin: origin, app: self)
+        let remembered = screen.displayKey
+            .flatMap { placements.placement(display: $0, displayFrame: screen.frame) }
+            .map { (origin: $0.origin, diameter: CGFloat($0.diameter)) }
+        let placement = source.duplicatePlacement(on: screen, remembered: remembered,
+                                                  avoiding: lights.map(\.frame))
+        let light = Light(diameter: placement.diameter, origin: placement.origin, app: self)
         light.status = currentAggregate
         light.awayMode = awayMode
         lights.append(light)
+        remember(light)
         saveLights()
     }
 
@@ -301,6 +307,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(lights.map { $0.snapshot() }, forKey: Self.lightsKey)
     }
 
+    /// The Last Placement of each display: where a Light last sat there and at which Lamp
+    /// Diameter. *Duplicate Light* starts a new Light from it. Kept apart from `lights`, so it
+    /// outlives a closed Light and a disconnected display.
+    private var placements = PlacementMemory(
+        plist: UserDefaults.standard.dictionary(forKey: AppDelegate.placementsKey))
+    private static let placementsKey = "lastPlacements"
+
+    /// The user moved or resized `light`: it becomes the Last Placement of its display, and the
+    /// set of Lights is saved.
+    func lightDidChange(_ light: Light) {
+        remember(light)
+        saveLights()
+    }
+
+    private func remember(_ light: Light) {
+        guard let screen = light.panelScreen, let display = screen.displayKey else { return }
+        placements.record(display: display, origin: light.frame.origin,
+                          diameter: Double(light.diameter), displayFrame: screen.frame)
+        UserDefaults.standard.set(placements.plist, forKey: Self.placementsKey)
+    }
+
     /// Recreate the saved Lights, or a single default one on first run. Anything saved for a
     /// screen that's since been unplugged is placed on the main screen instead, so a Light can
     /// never come back invisible.
@@ -308,7 +335,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for spec in Self.savedSpecs() {
             let size = LampMetrics.panelSize(diameter: spec.diameter)
             let origin = Self.onscreenOrigin(spec.origin, size: size)
-            lights.append(Light(diameter: spec.diameter, origin: origin, app: self))
+            let light = Light(diameter: spec.diameter, origin: origin, app: self)
+            lights.append(light)
+            // A display with no Last Placement yet takes the saved Light that sits on it, so
+            // Lights placed by an earlier version count. A Light that fell back to the main
+            // screen is not where the user put it, so it does not count.
+            if origin == spec.origin, let display = light.panelScreen?.displayKey,
+               !placements.has(display: display) {
+                remember(light)
+            }
         }
         if lights.isEmpty, let screen = NSScreen.main {
             let size = LampMetrics.panelSize(diameter: LampMetrics.defaultDiameter)
