@@ -105,7 +105,7 @@ swift run TrafficLight    # …or just run it from source (for development)
   copy lands there directly. Each light keeps its own position and size; they all show the same
   status. Each display remembers the position and size of the last light on it. A light you add
   to that display starts there, not at the top-right default. A display you connect gets a light
-  automatically, and that light closes when you disconnect the display. *Close This Light* removes one — the last one can't be closed.
+  automatically, and that light closes when you disconnect the display. *Close This Light* removes one. The last one can't be closed.
 - **Right-click** for the session list (click a row to mute/un-mute), *Size* presets,
   *Reset Position*, *Duplicate Light*, *Close This Light*, and *Quit*.
 
