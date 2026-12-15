@@ -103,7 +103,9 @@ swift run TrafficLight    # …or just run it from source (for development)
 - **Duplicate** from the right-click menu to put a light on another screen (or a second one on
   the same screen). With multiple displays, *Duplicate Light* becomes a per-screen submenu so the
   copy lands there directly. Each light keeps its own position and size; they all show the same
-  status. *Close This Light* removes one — the last one can't be closed.
+  status. Each display remembers the position and size of the last light on it. A light you add
+  to that display starts there, not at the top-right default. A display you connect gets a light
+  automatically, and that light closes when you disconnect the display. *Close This Light* removes one. The last one can't be closed.
 - **Right-click** for the session list (click a row to mute/un-mute), *Size* presets,
   *Reset Position*, *Duplicate Light*, *Close This Light*, and *Quit*.
 

@@ -353,5 +353,65 @@ check(SessionTitle.readDesktop(hostSessionId: "../acct/org/local_abc", desktopDi
 
 try? fm.removeItem(at: titleRoot)
 
+print("last placement:")
+var memory = PlacementMemory()
+let external = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
+check(memory.placement(display: "ext", displayFrame: external) == nil,
+      "no Light has sat on the display => nil")
+memory.record(display: "ext", origin: CGPoint(x: 1612, y: 900), diameter: 40, displayFrame: external)
+let same = memory.placement(display: "ext", displayFrame: external)
+check(same?.origin == CGPoint(x: 1612, y: 900) && same?.diameter == 40,
+      "same arrangement => same position and Lamp Diameter")
+let movedLeft = CGRect(x: -2560, y: 200, width: 2560, height: 1440)
+check(memory.placement(display: "ext", displayFrame: movedLeft)?.origin == CGPoint(x: -2460, y: 1100),
+      "display moved in the arrangement => same offset inside the display")
+memory.record(display: "ext", origin: CGPoint(x: 2000, y: 300), diameter: 64, displayFrame: external)
+let latest = memory.placement(display: "ext", displayFrame: external)
+check(latest?.origin == CGPoint(x: 2000, y: 300) && latest?.diameter == 64,
+      "a later record replaces the earlier one")
+check(memory.placement(display: "laptop", displayFrame: CGRect(x: 0, y: 0, width: 1512, height: 982)) == nil,
+      "each display has its own Last Placement")
+check(PlacementMemory(plist: memory.plist) == memory,
+      "survives a save and a load")
+check(PlacementMemory(plist: ["ext": ["x": 1.0, "y": 2.0]]).has(display: "ext") == false,
+      "an entry with a missing field is dropped")
+check(PlacementMemory(plist: nil) == PlacementMemory(),
+      "nothing saved => empty")
+
+print("light per display:")
+check(reconcileLights(homes: ["laptop"], connected: ["laptop", "ext"], previous: ["laptop"])
+        == LightReconcile(add: ["ext"], close: []),
+      "a display I connect gets a Light")
+check(reconcileLights(homes: ["laptop", "ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: [1]),
+      "the Light of a display I disconnect closes")
+check(reconcileLights(homes: ["laptop", "ext", "ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: [1, 2]),
+      "every Light of a disconnected display closes")
+check(reconcileLights(homes: ["laptop", "laptop"], connected: ["laptop"], previous: ["laptop"])
+        == LightReconcile(add: [], close: []),
+      "two Lights on a connected display both stay")
+check(reconcileLights(homes: ["laptop", "ext"], connected: ["laptop", "ext"], previous: ["laptop"])
+        == LightReconcile(add: [], close: []),
+      "a new display that already has a Light gets no second one")
+check(reconcileLights(homes: ["ext"], connected: ["laptop", "ext"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: []),
+      "a Light I closed by hand stays closed while its display stays connected")
+check(reconcileLights(homes: ["laptop"], connected: ["laptop", "ext"], previous: [])
+        == LightReconcile(add: ["ext"], close: []),
+      "at launch each display without a Light gets one")
+check(reconcileLights(homes: ["ext"], connected: ["laptop"], previous: ["ext"])
+        == LightReconcile(add: ["laptop"], close: [0]),
+      "lid opens as the only display disconnects => the Light moves to the laptop")
+check(reconcileLights(homes: ["ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: ["laptop"], close: [0]),
+      "the last Light closes => the remaining display gets one")
+check(reconcileLights(homes: ["laptop", "ext"], connected: [], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: []),
+      "no connected display => nothing changes")
+check(reconcileLights(homes: [nil, "ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: [1]),
+      "a Light with no Home Display is never closed")
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Paths.ensureDir(Paths.sessionsDir)
 
         restoreLights()
+        reconcileDisplays()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screensDidChange(_:)),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -273,15 +277,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// one can't be closed, or the app would be running with nothing to right-click.
     var canCloseLights: Bool { lights.count > 1 }
 
-    /// Add another Light showing the same Status, positioned by `source` (beside itself on the
-    /// same screen, or at the default spot on another).
+    /// Add another Light showing the same Status on `screen`. It takes the Last Placement of that
+    /// display (position and Lamp Diameter) when there is one. If not, `source` gives the
+    /// position: beside itself on the same screen, or the default position on another.
     func duplicate(_ source: Light, on screen: NSScreen?) {
         guard let screen = screen ?? source.screen ?? NSScreen.main else { return }
-        let origin = source.duplicateOrigin(on: screen, avoiding: lights.map(\.frame))
-        let light = Light(diameter: source.diameter, origin: origin, app: self)
+        let remembered = screen.displayKey
+            .flatMap { placements.placement(display: $0, displayFrame: screen.frame) }
+            .map { (origin: $0.origin, diameter: CGFloat($0.diameter)) }
+        let placement = source.duplicatePlacement(on: screen, remembered: remembered,
+                                                  avoiding: lights.map(\.frame))
+        let light = Light(diameter: placement.diameter, origin: placement.origin,
+                          home: screen.displayKey, app: self)
         light.status = currentAggregate
         light.awayMode = awayMode
         lights.append(light)
+        remember(light)
         saveLights()
     }
 
@@ -290,6 +301,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lights.remove(at: index)
         light.close()
         saveLights()
+    }
+
+    // MARK: - a Light per display
+
+    /// The displays that were connected at the last `reconcileDisplays`. Empty at launch.
+    private var knownDisplays: Set<String> = []
+
+    /// macOS posts this when a display connects or disconnects, and also for a change of
+    /// resolution, arrangement, Dock or menu bar. Those leave the set of Lights as it is.
+    @objc private func screensDidChange(_ notification: Notification) {
+        reconcileDisplays()
+        // Check once more when the changes stop, in case macOS moves a window after the last
+        // notification. Not confirmed to occur: the log line below records it when it does.
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.returnLightsHome() else { return }
+            NSLog("display change: a Light moved after the notification, returned home")
+            self.saveLights()
+        }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+    private var settle: DispatchWorkItem?
+
+    /// Put each Light back at its place inside its Home Display, when that display is
+    /// connected. Returns true when a Light moved.
+    private func returnLightsHome() -> Bool {
+        var moved = false
+        for light in lights {
+            guard let screen = light.homeDisplay.flatMap(NSScreen.with(displayKey:)) else { continue }
+            if light.returnHome(to: screen) { moved = true }
+        }
+        return moved
+    }
+
+    /// Give each newly connected display a Light, and close the Lights whose Home Display is
+    /// disconnected (see `reconcileLights`). A new Light starts from the Last Placement of its
+    /// display. Lights are added before any closes, so one is always on screen. The Lights
+    /// that stay return to their place inside their Home Display first.
+    private func reconcileDisplays() {
+        let screens = NSScreen.screens.compactMap { screen in
+            screen.displayKey.map { (display: $0, screen: screen) }
+        }
+        guard !screens.isEmpty, let source = lights.first else { return }
+        let connected = screens.map(\.display)
+        let plan = reconcileLights(homes: lights.map(\.homeDisplay), connected: connected,
+                                   previous: knownDisplays)
+        knownDisplays = Set(connected)
+
+        let closing = plan.close.map { lights[$0] }
+        let moved = returnLightsHome()
+        NSLog("display change: connected=%@ add=%@ close=%ld moved=%ld",
+              screens.map { "\($0.screen.localizedName) \($0.screen.frame)" }.joined(separator: ", "),
+              plan.add.joined(separator: ","), plan.close.count, moved ? 1 : 0)
+        if moved { saveLights() }
+        for display in plan.add {
+            guard let screen = screens.first(where: { $0.display == display })?.screen else { continue }
+            duplicate(source, on: screen)
+        }
+        closing.forEach(close)
     }
 
     // MARK: - persistence
@@ -301,14 +372,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(lights.map { $0.snapshot() }, forKey: Self.lightsKey)
     }
 
-    /// Recreate the saved Lights, or a single default one on first run. Anything saved for a
-    /// screen that's since been unplugged is placed on the main screen instead, so a Light can
-    /// never come back invisible.
+    /// The Last Placement of each display: where a Light last sat there and at which Lamp
+    /// Diameter. *Duplicate Light* starts a new Light from it. Kept apart from `lights`, so it
+    /// outlives a closed Light and a disconnected display.
+    private var placements = PlacementMemory(
+        plist: UserDefaults.standard.dictionary(forKey: AppDelegate.placementsKey))
+    private static let placementsKey = "lastPlacements"
+
+    /// The user moved or resized `light`: it becomes the Last Placement of its display, and the
+    /// set of Lights is saved.
+    func lightDidChange(_ light: Light) {
+        light.adoptCurrentDisplay()
+        remember(light)
+        saveLights()
+    }
+
+    private func remember(_ light: Light) {
+        guard let screen = light.panelScreen, let display = screen.displayKey else { return }
+        placements.record(display: display, origin: light.frame.origin,
+                          diameter: Double(light.diameter), displayFrame: screen.frame)
+        UserDefaults.standard.set(placements.plist, forKey: Self.placementsKey)
+    }
+
+    /// Recreate the saved Lights, or a single default one on first run. A Light saved for a
+    /// display that is now disconnected is not recreated: it returns from the Last Placement
+    /// when that display connects (see `reconcileDisplays`). If no saved Light is left, the
+    /// default one goes on the main screen, so the app never starts with no Light.
     private func restoreLights() {
         for spec in Self.savedSpecs() {
             let size = LampMetrics.panelSize(diameter: spec.diameter)
-            let origin = Self.onscreenOrigin(spec.origin, size: size)
-            lights.append(Light(diameter: spec.diameter, origin: origin, app: self))
+            guard let origin = Self.onscreenOrigin(spec.origin, size: size) else { continue }
+            let light = Light(diameter: spec.diameter, origin: origin, app: self)
+            lights.append(light)
+            // A display with no Last Placement yet takes the saved Light that sits on it, so
+            // Lights placed by an earlier version count. A Light with no saved position is
+            // not where the user put it, so it does not count.
+            if origin == spec.origin, let display = light.panelScreen?.displayKey,
+               !placements.has(display: display) {
+                remember(light)
+            }
         }
         if lights.isEmpty, let screen = NSScreen.main {
             let size = LampMetrics.panelSize(diameter: LampMetrics.defaultDiameter)
@@ -334,14 +436,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                          y: defaults.double(forKey: "originY")), diameter)]
     }
 
-    /// Keep a restored origin only if it still lands on a connected screen.
-    private static func onscreenOrigin(_ origin: NSPoint?, size: NSSize) -> NSPoint {
-        let fallbackScreen = NSScreen.main
+    /// A restored origin, kept only if it still lands on a connected screen: nil when it does
+    /// not. A Light saved with no position takes the default position on the main screen.
+    private static func onscreenOrigin(_ origin: NSPoint?, size: NSSize) -> NSPoint? {
         guard let origin else {
-            return fallbackScreen.map { Light.defaultOrigin(on: $0, size: size) } ?? .zero
+            return NSScreen.main.map { Light.defaultOrigin(on: $0, size: size) } ?? .zero
         }
         let frame = NSRect(origin: origin, size: size)
-        if NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) { return origin }
-        return fallbackScreen.map { Light.defaultOrigin(on: $0, size: size) } ?? origin
+        return NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) ? origin : nil
     }
 }
