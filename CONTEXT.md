@@ -25,6 +25,11 @@ A Session is waiting on a permission/approval prompt and cannot proceed without 
 most urgent Status.
 _Avoid_: waiting, paused, stuck.
 
+**App Prompt**:
+A prompt that the Claude desktop app shows for a Session: a permission request or a question
+to me. A Session with an open App Prompt is Blocked, also when no hook reports the prompt.
+_Avoid_: dialog, popup, permission request (an App Prompt can also be a question).
+
 **Your Turn**:
 A Session has finished its response and is awaiting my next message. Needs me, but not
 urgently.

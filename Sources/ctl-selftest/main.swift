@@ -413,5 +413,98 @@ check(reconcileLights(homes: [nil, "ext"], connected: ["laptop"], previous: ["la
         == LightReconcile(add: [], close: [1]),
       "a Light with no Home Display is never closed")
 
+print("app prompts:")
+let utc = TimeZone(identifier: "UTC")!
+// 2026-12-15 13:44:32 UTC
+let promptAt: Double = 1_797_342_272
+let emittedLine = "2026-12-15 13:44:32 [info] Emitted tool permission request req-1 for "
+    + "mcp__Claude_Browser__preview_start in session local_aaa"
+func prompts(_ lines: [String]) -> AppPrompts {
+    var p = AppPrompts()
+    for line in lines { p.ingest(line: line, timeZone: utc) }
+    return p
+}
+check(prompts([emittedLine]).openSince(hostSessionId: "local_aaa") == promptAt,
+      "an emitted permission request opens an App Prompt at the log time")
+check(prompts([emittedLine]).openSince(hostSessionId: "local_bbb") == nil,
+      "another Session has no App Prompt")
+check(prompts([emittedLine,
+               "2026-12-15 13:46:00 [info] Received permission response for req-1: once (tool: x)"])
+        .openSince(hostSessionId: "local_aaa") == nil,
+      "the response closes the App Prompt")
+check(prompts([emittedLine,
+               "2026-12-15 13:46:00 [info] Received permission response for req-9: once (tool: x)"])
+        .openSince(hostSessionId: "local_aaa") == promptAt,
+      "a response to another request leaves it open")
+check(prompts([emittedLine,
+               "2026-12-15 13:45:00 [info] Emitted tool permission request req-2 for AskUserQuestion in session local_aaa",
+               "2026-12-15 13:46:00 [info] Received permission response for req-1: once (tool: x)"])
+        .openSince(hostSessionId: "local_aaa") == promptAt + 28,
+      "two open prompts: closing the first leaves the second")
+check(prompts([emittedLine,
+               "2026-12-15 13:50:00 [info] [Stop hook] Query completed for session local_aaa"])
+        .openSince(hostSessionId: "local_aaa") == nil,
+      "the end of the turn closes every App Prompt of the Session")
+check(prompts([emittedLine, "2026-12-15 13:50:00 [info] Stopping session local_aaa"])
+        .openSince(hostSessionId: "local_aaa") == nil,
+      "a stopped Session has no App Prompt")
+check(prompts([emittedLine,
+               "2026-12-15 13:50:00 [info] [Stop hook] Query completed for session local_bbb",
+               "2026-12-15 13:50:01 [info] Stopping shell PTY for session local_aaa",
+               "2026-12-15 13:50:02 [info] LocalSessions.sendMessage: sessionId=local_aaa"])
+        .openSince(hostSessionId: "local_aaa") == promptAt,
+      "other Sessions and other log lines leave it open")
+check(prompts(["garbage", "", "Emitted tool permission request", "2026 Emitted tool permission request a b c"])
+        == AppPrompts(),
+      "malformed lines are ignored")
+check(isAppPromptLine(emittedLine) && !isAppPromptLine("2026-12-15 13:50:02 [info] LocalSessions.sendMessage: x"),
+      "the cheap line filter keeps prompt lines only")
+
+func hostRec(_ status: Status, host: String?, pidStart: Double? = nil) -> SessionRecord {
+    SessionRecord(sessionId: "s-\(host ?? "none")", status: status, pid: 5, pidStart: pidStart,
+                  updatedAt: now, cwd: "/x", changedAt: 10, hostSessionId: host)
+}
+let openPrompts = prompts([emittedLine])
+let raised = applyAppPrompts([hostRec(.working, host: "local_aaa"), hostRec(.working, host: "local_bbb"),
+                              hostRec(.working, host: nil)], prompts: openPrompts)
+check(raised.map(\.status) == [.blocked, .working, .working],
+      "only the Session with an open App Prompt becomes Blocked")
+check(raised[0].changedAt == promptAt && raised[1].changedAt == 10,
+      "a raised Session has waited since the prompt appeared")
+check(applyAppPrompts([hostRec(.yourTurn, host: "local_aaa")], prompts: openPrompts)[0].status == .blocked,
+      "an open App Prompt beats Your Turn")
+check(applyAppPrompts([hostRec(.working, host: "local_aaa", pidStart: promptAt + 60)],
+                      prompts: openPrompts)[0].status == .working,
+      "a prompt older than the Session's process is ignored")
+check(aggregate(applyAppPrompts([hostRec(.working, host: "local_aaa")], prompts: openPrompts),
+                now: now, alive: allAlive) == .blocked,
+      "the Light turns red for an App Prompt")
+
+print("log tail:")
+let tailDir = FileManager.default.temporaryDirectory
+    .appendingPathComponent("ctl-selftest-tail-\(UUID().uuidString)", isDirectory: true)
+try? FileManager.default.createDirectory(at: tailDir, withIntermediateDirectories: true)
+let tailLog = tailDir.appendingPathComponent("main.log")
+func appendToLog(_ text: String) {
+    if let handle = try? FileHandle(forWritingTo: tailLog) {
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data(text.utf8))
+        try? handle.close()
+    } else {
+        try? Data(text.utf8).write(to: tailLog)
+    }
+}
+let tail = LogTail(url: tailLog)
+check(tail.readNewLines().isEmpty, "a missing log reads as no lines")
+appendToLog("one\ntwo\nthr")
+check(tail.readNewLines() == ["one", "two"], "complete lines only; the cut line waits")
+appendToLog("ee\nfour\n")
+check(tail.readNewLines() == ["three", "four"], "the next read joins the cut line and goes on")
+check(tail.readNewLines().isEmpty, "nothing new reads as no lines")
+try? FileManager.default.moveItem(at: tailLog, to: tailDir.appendingPathComponent("main1.log"))
+appendToLog("fresh\n")
+check(tail.readNewLines() == ["fresh"], "after a rotation reading starts at the top of the new log")
+try? FileManager.default.removeItem(at: tailDir)
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
