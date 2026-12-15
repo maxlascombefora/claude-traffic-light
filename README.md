@@ -99,8 +99,8 @@ swift run TrafficLight    # …or just run it from source (for development)
 - **Resize** by dragging any corner, or via right-click → *Size*. Everything scales together, so
   it looks the same at any size; the corner opposite the one you drag stays put. Size is
   remembered.
-- **Cursor:** a move shows the closed hand and a corner resize shows the diagonal resize
-  arrows. There is no hover cursor. macOS shows cursor changes from the active app only, and
+- **Cursor:** the body shows the open hand, and the closed hand during a move. A corner
+  shows the diagonal resize arrows. macOS shows cursor changes from the active app only, and
   the overlay never activates (that keeps a click on it from stealing your terminal's focus),
   so the app sets a private WindowServer property, `SetsCursorInBackground`, to show them.
 - **Duplicate** from the right-click menu to put a light on another screen (or a second one on

@@ -153,11 +153,11 @@ final class LampView: NSView {
     /// Corner hit targets, undrawn: the light is small enough that visible handles crowd it, and
     /// the *Size* submenu covers anyone who never finds the corners.
     ///
-    /// There is no hover cursor: the cursor changes only while a drag is in progress (see
-    /// `dragCursor`). macOS shows cursor changes from the **active** application only, and
-    /// this overlay is a non-activating accessory panel that never becomes active, so that
-    /// clicking the light does not steal focus from your terminal. `BackgroundCursor` removes
-    /// the limit for this process. AppKit's own `.resizable` window-frame cursors do not show.
+    /// The cursor shows the region under the pointer instead (see `cursor(for:dragging:)`).
+    /// macOS shows cursor changes from the **active** application only, and this overlay is a
+    /// non-activating accessory panel that never becomes active, so that clicking the light
+    /// does not steal focus from your terminal. `BackgroundCursor` removes the limit for this
+    /// process. AppKit's own `.resizable` window-frame cursors do not show.
     private var cornerSide: CGFloat { max(14, bounds.width * 0.3) }
 
     private func region(at point: NSPoint) -> Region {
@@ -168,13 +168,14 @@ final class LampView: NSView {
         return .move
     }
 
-    // MARK: - drag to move / resize
+    // MARK: - cursor
 
-    /// The cursor a drag shows: the closed hand for a move, the diagonal resize arrows for a
-    /// corner. The resize arrows need macOS 15; before that, a resize shows the closed hand too.
-    private func dragCursor(for region: Region) -> NSCursor {
+    /// The cursor for a region. The body shows the open hand, and the closed hand during a
+    /// move. A corner shows the diagonal resize arrows. The resize arrows need macOS 15;
+    /// before that, a corner shows the same hand as the body.
+    private func cursor(for region: Region, dragging: Bool) -> NSCursor {
         guard case .resize(let corner) = region, #available(macOS 15.0, *) else {
-            return .closedHand
+            return dragging ? .closedHand : .openHand
         }
         let position: NSCursor.FrameResizePosition
         switch corner {
@@ -186,11 +187,55 @@ final class LampView: NSView {
         return .frameResize(position: position, directions: .all)
     }
 
+    /// Sets the cursor for the region under the pointer, or the arrow when the pointer is
+    /// not on the Light.
+    private func setHoverCursor() {
+        guard let window else { return }
+        let local = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if bounds.contains(local) {
+            cursor(for: region(at: local), dragging: false).set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    private var hoverArea: NSTrackingArea?
+
+    /// `.activeAlways` because the app is never active. `.inVisibleRect` keeps the area equal
+    /// to the view when the Light changes size.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard hoverArea == nil else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if dragRegion == nil { setHoverCursor() }
+    }
+
+    /// Sets the cursor again on each move: the pointer can cross from the body to a corner,
+    /// and the frontmost app can put its own cursor back.
+    override func mouseMoved(with event: NSEvent) {
+        if dragRegion == nil { setHoverCursor() }
+    }
+
+    /// A resize can take the pointer out of the view. The drag keeps its cursor until release.
+    override func mouseExited(with event: NSEvent) {
+        if dragRegion == nil { NSCursor.arrow.set() }
+    }
+
+    // MARK: - drag to move / resize
+
     override func mouseDown(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         let region = region(at: local)
         dragRegion = region
-        dragCursor(for: region).set()
+        cursor(for: region, dragging: true).set()
         dragStartMouse = NSEvent.mouseLocation
         dragStartDiameter = LampMetrics.diameter(forPanelWidth: bounds.width)
 
@@ -206,7 +251,7 @@ final class LampView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let dragRegion else { return }
         // Set the cursor again on each move: the frontmost app can put its own cursor back.
-        dragCursor(for: dragRegion).set()
+        cursor(for: dragRegion, dragging: true).set()
         let current = NSEvent.mouseLocation
         let dx = current.x - dragStartMouse.x
         let dy = current.y - dragStartMouse.y
@@ -234,8 +279,8 @@ final class LampView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         defer { dragRegion = nil }
-        // The drag is over. The frontmost app sets its own cursor on the next mouse move.
-        NSCursor.arrow.set()
+        // The drag is over: show the cursor for where the pointer is now.
+        setHoverCursor()
         let current = NSEvent.mouseLocation
         let moved = hypot(current.x - dragStartMouse.x, current.y - dragStartMouse.y)
         light?.didMove()  // persists position and size for the whole set of Lights
@@ -250,6 +295,7 @@ final class LampView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         menuLocation = convert(event.locationInWindow, from: nil)
+        NSCursor.arrow.set()  // the menu takes the pointer, so the hover cursor must go
         return buildMenu()
     }
 
