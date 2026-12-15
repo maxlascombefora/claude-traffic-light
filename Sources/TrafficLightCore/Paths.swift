@@ -36,6 +36,22 @@ public enum Paths {
                                            isDirectory: true)
     }
 
+    /// The Claude desktop app's main log, read only for App Prompts (see ADR 0007).
+    /// Override: CLAUDE_TRAFFIC_LIGHT_DESKTOP_LOG
+    public static var desktopLogFile: URL {
+        if let o = env["CLAUDE_TRAFFIC_LIGHT_DESKTOP_LOG"], !o.isEmpty {
+            return URL(fileURLWithPath: o)
+        }
+        return home.appendingPathComponent("Library/Logs/Claude/main.log")
+    }
+
+    /// The log the desktop app rotated `desktopLogFile` to last: `main.log` becomes `main1.log`.
+    public static var rotatedDesktopLogFile: URL {
+        let log = desktopLogFile
+        let name = log.deletingPathExtension().lastPathComponent + "1." + log.pathExtension
+        return log.deletingLastPathComponent().appendingPathComponent(name)
+    }
+
     /// Claude Code's settings.json. Override: CLAUDE_TRAFFIC_LIGHT_SETTINGS
     public static var settingsPath: URL {
         if let o = env["CLAUDE_TRAFFIC_LIGHT_SETTINGS"], !o.isEmpty {

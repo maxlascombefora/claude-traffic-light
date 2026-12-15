@@ -61,6 +61,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Guards against piling up overlapping Ghostty scans. Main-thread only.
     private var ghosttyScanInFlight = false
 
+    /// The open App Prompts read from the desktop app's log (ADR 0007). A Session that has one
+    /// shows as Blocked. Main-thread only.
+    private var appPrompts = AppPrompts()
+    /// Reads the desktop app's log a piece at a time. Used only on `appLogQueue`.
+    private let appLogTail = LogTail(url: Paths.desktopLogFile)
+    /// Serial background queue for the log reads: the first one covers the whole log.
+    private let appLogQueue = DispatchQueue(label: "com.claude-traffic-light.app-log", qos: .utility)
+    /// Guards against piling up overlapping log reads. Main-thread only.
+    private var appLogReadInFlight = false
+    /// False until the first read, which also covers the log the app rotated last.
+    private var appLogPrimed = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         Paths.ensureDir(Paths.sessionsDir)
 
@@ -78,9 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refresh() {
         let now = Date().timeIntervalSince1970
-        let live = collapseSameTerminal(
-            dropOrphans(pruneDead(now: now, ttl: ttl), snapshot: ghosttySnapshot),
-            snapshot: ghosttySnapshot)
+        let live = applyAppPrompts(
+            collapseSameTerminal(
+                dropOrphans(pruneDead(now: now, ttl: ttl), snapshot: ghosttySnapshot),
+                snapshot: ghosttySnapshot),
+            prompts: appPrompts)
         let (contributing, keptMutes) = applyMutes(live, mutes: muteMap)
         muteMap = keptMutes
         liveRecords = live
@@ -99,6 +113,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if refreshTick % 5 == 1 {
             warmTitles(for: live)
             scanGhostty()
+        }
+        readAppLog()
+    }
+
+    /// Read the lines the desktop app added to its log since the last read, on the background
+    /// queue, and feed them to `appPrompts`. Refreshes when an App Prompt opened or closed, so the
+    /// Light responds at once. No-op while a previous read is still running. The first read takes
+    /// the rotated log too, so a prompt that opened before a rotation still counts.
+    private func readAppLog() {
+        guard !appLogReadInFlight else { return }
+        appLogReadInFlight = true
+        let primed = appLogPrimed
+        appLogPrimed = true
+        appLogQueue.async { [weak self] in
+            guard let self else { return }
+            var lines: [String] = []
+            if !primed {
+                lines += LogTail(url: Paths.rotatedDesktopLogFile).readNewLines().filter(isAppPromptLine)
+            }
+            lines += self.appLogTail.readNewLines().filter(isAppPromptLine)
+            DispatchQueue.main.async {
+                self.appLogReadInFlight = false
+                guard !lines.isEmpty else { return }
+                var prompts = self.appPrompts
+                for line in lines { prompts.ingest(line: line) }
+                guard prompts != self.appPrompts else { return }
+                self.appPrompts = prompts
+                self.refresh()
+            }
         }
     }
 

@@ -102,7 +102,13 @@ func remove() {
 /// Debug helper: print the current aggregate and live sessions.
 func printAggregate() {
     let now = Date().timeIntervalSince1970
-    let live = loadRecords().filter { isLive($0, now: now) }
+    var prompts = AppPrompts()
+    for log in [Paths.rotatedDesktopLogFile, Paths.desktopLogFile] {
+        for line in LogTail(url: log).readNewLines() where isAppPromptLine(line) {
+            prompts.ingest(line: line)
+        }
+    }
+    let live = applyAppPrompts(loadRecords().filter { isLive($0, now: now) }, prompts: prompts)
     let agg = aggregate(live, now: now)
     print("aggregate=\(agg.rawValue)  live=\(live.count)")
     for r in live.sorted(by: { $0.status.priority > $1.status.priority }) {
