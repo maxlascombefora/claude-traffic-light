@@ -36,6 +36,10 @@ final class Light {
     /// I move or resize it. It is not read from the panel later: macOS moves the panel of a
     /// disconnected display to another display before the app hears of the change.
     private(set) var homeDisplay: String?
+    /// Where the Light sits inside its Home Display: the panel origin less the origin of the
+    /// display frame. Screen coordinates start at the main display, so they all change when
+    /// the main display connects or disconnects. This offset does not.
+    private var homeOffset: CGPoint?
 
     /// `home` names the Home Display. Without it, the display under `origin` is the home.
     init(diameter: CGFloat, origin: NSPoint, home: String? = nil, app: AppDelegate) {
@@ -67,11 +71,34 @@ final class Light {
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
         homeDisplay = home ?? panel.screen?.displayKey
+        if let screen = homeDisplay.flatMap(NSScreen.with(displayKey:)) { noteOffset(in: screen) }
     }
 
     /// I moved or resized this Light: the display it sits on now is its Home Display.
     func adoptCurrentDisplay() {
-        if let display = panel.screen?.displayKey { homeDisplay = display }
+        guard let screen = panel.screen, let display = screen.displayKey else { return }
+        homeDisplay = display
+        noteOffset(in: screen)
+    }
+
+    private func noteOffset(in screen: NSScreen) {
+        homeOffset = CGPoint(x: panel.frame.minX - screen.frame.minX,
+                             y: panel.frame.minY - screen.frame.minY)
+    }
+
+    /// Put the Light back at its place inside `screen`, its Home Display, after the displays
+    /// change. The place is kept as it is when it is fully on that display. If not (a smaller
+    /// resolution), it is clamped to the visible area. Returns true when the Light moved.
+    @discardableResult
+    func returnHome(to screen: NSScreen) -> Bool {
+        guard let offset = homeOffset else { return false }
+        var origin = NSPoint(x: screen.frame.minX + offset.x, y: screen.frame.minY + offset.y)
+        if !screen.frame.contains(NSRect(origin: origin, size: panel.frame.size)) {
+            origin = Light.clamped(origin: origin, size: panel.frame.size, on: screen)
+        }
+        guard origin != panel.frame.origin else { return false }
+        panel.setFrameOrigin(origin)
+        return true
     }
 
     // MARK: - size
@@ -197,6 +224,11 @@ final class Light {
 }
 
 extension NSScreen {
+    /// The connected screen with this display id, if there is one.
+    static func with(displayKey: String) -> NSScreen? {
+        screens.first { $0.displayKey == displayKey }
+    }
+
     /// An id for this display that stays the same across launches and reconnects: the display
     /// UUID from Core Graphics. nil when the system gives none.
     var displayKey: String? {

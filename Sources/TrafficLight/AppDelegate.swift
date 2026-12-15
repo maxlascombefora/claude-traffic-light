@@ -355,11 +355,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// resolution, arrangement, Dock or menu bar. Those leave the set of Lights as it is.
     @objc private func screensDidChange(_ notification: Notification) {
         reconcileDisplays()
+        // Check once more when the changes stop, in case macOS moves a window after the last
+        // notification. Not confirmed to occur: the log line below records it when it does.
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.returnLightsHome() else { return }
+            NSLog("display change: a Light moved after the notification, returned home")
+            self.saveLights()
+        }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+    private var settle: DispatchWorkItem?
+
+    /// Put each Light back at its place inside its Home Display, when that display is
+    /// connected. Returns true when a Light moved.
+    private func returnLightsHome() -> Bool {
+        var moved = false
+        for light in lights {
+            guard let screen = light.homeDisplay.flatMap(NSScreen.with(displayKey:)) else { continue }
+            if light.returnHome(to: screen) { moved = true }
+        }
+        return moved
     }
 
     /// Give each newly connected display a Light, and close the Lights whose Home Display is
     /// disconnected (see `reconcileLights`). A new Light starts from the Last Placement of its
-    /// display. Lights are added before any closes, so one is always on screen.
+    /// display. Lights are added before any closes, so one is always on screen. The Lights
+    /// that stay return to their place inside their Home Display first.
     private func reconcileDisplays() {
         let screens = NSScreen.screens.compactMap { screen in
             screen.displayKey.map { (display: $0, screen: screen) }
@@ -371,6 +394,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         knownDisplays = Set(connected)
 
         let closing = plan.close.map { lights[$0] }
+        let moved = returnLightsHome()
+        NSLog("display change: connected=%@ add=%@ close=%ld moved=%ld",
+              screens.map { "\($0.screen.localizedName) \($0.screen.frame)" }.joined(separator: ", "),
+              plan.add.joined(separator: ","), plan.close.count, moved ? 1 : 0)
+        if moved { saveLights() }
         for display in plan.add {
             guard let screen = screens.first(where: { $0.display == display })?.screen else { continue }
             duplicate(source, on: screen)
