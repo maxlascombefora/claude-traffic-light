@@ -378,5 +378,40 @@ check(PlacementMemory(plist: ["ext": ["x": 1.0, "y": 2.0]]).has(display: "ext") 
 check(PlacementMemory(plist: nil) == PlacementMemory(),
       "nothing saved => empty")
 
+print("light per display:")
+check(reconcileLights(homes: ["laptop"], connected: ["laptop", "ext"], previous: ["laptop"])
+        == LightReconcile(add: ["ext"], close: []),
+      "a display I connect gets a Light")
+check(reconcileLights(homes: ["laptop", "ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: [1]),
+      "the Light of a display I disconnect closes")
+check(reconcileLights(homes: ["laptop", "ext", "ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: [1, 2]),
+      "every Light of a disconnected display closes")
+check(reconcileLights(homes: ["laptop", "laptop"], connected: ["laptop"], previous: ["laptop"])
+        == LightReconcile(add: [], close: []),
+      "two Lights on a connected display both stay")
+check(reconcileLights(homes: ["laptop", "ext"], connected: ["laptop", "ext"], previous: ["laptop"])
+        == LightReconcile(add: [], close: []),
+      "a new display that already has a Light gets no second one")
+check(reconcileLights(homes: ["ext"], connected: ["laptop", "ext"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: []),
+      "a Light I closed by hand stays closed while its display stays connected")
+check(reconcileLights(homes: ["laptop"], connected: ["laptop", "ext"], previous: [])
+        == LightReconcile(add: ["ext"], close: []),
+      "at launch each display without a Light gets one")
+check(reconcileLights(homes: ["ext"], connected: ["laptop"], previous: ["ext"])
+        == LightReconcile(add: ["laptop"], close: [0]),
+      "lid opens as the only display disconnects => the Light moves to the laptop")
+check(reconcileLights(homes: ["ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: ["laptop"], close: [0]),
+      "the last Light closes => the remaining display gets one")
+check(reconcileLights(homes: ["laptop", "ext"], connected: [], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: []),
+      "no connected display => nothing changes")
+check(reconcileLights(homes: [nil, "ext"], connected: ["laptop"], previous: ["laptop", "ext"])
+        == LightReconcile(add: [], close: [1]),
+      "a Light with no Home Display is never closed")
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

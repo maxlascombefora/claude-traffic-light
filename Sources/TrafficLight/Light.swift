@@ -32,7 +32,13 @@ final class Light {
     /// against a display the Light does not sit on.
     var panelScreen: NSScreen? { panel.screen }
 
-    init(diameter: CGFloat, origin: NSPoint, app: AppDelegate) {
+    /// The Home Display: the display this Light belongs to. Set when the Light is made and when
+    /// I move or resize it. It is not read from the panel later: macOS moves the panel of a
+    /// disconnected display to another display before the app hears of the change.
+    private(set) var homeDisplay: String?
+
+    /// `home` names the Home Display. Without it, the display under `origin` is the home.
+    init(diameter: CGFloat, origin: NSPoint, home: String? = nil, app: AppDelegate) {
         self.app = app
         self.diameter = LampMetrics.clamp(diameter)
 
@@ -60,6 +66,12 @@ final class Light {
         view.light = self
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
+        homeDisplay = home ?? panel.screen?.displayKey
+    }
+
+    /// I moved or resized this Light: the display it sits on now is its Home Display.
+    func adoptCurrentDisplay() {
+        if let display = panel.screen?.displayKey { homeDisplay = display }
     }
 
     // MARK: - size

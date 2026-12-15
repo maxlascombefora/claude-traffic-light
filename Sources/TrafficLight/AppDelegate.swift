@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Paths.ensureDir(Paths.sessionsDir)
 
         restoreLights()
+        reconcileDisplays()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screensDidChange(_:)),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -283,7 +287,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .map { (origin: $0.origin, diameter: CGFloat($0.diameter)) }
         let placement = source.duplicatePlacement(on: screen, remembered: remembered,
                                                   avoiding: lights.map(\.frame))
-        let light = Light(diameter: placement.diameter, origin: placement.origin, app: self)
+        let light = Light(diameter: placement.diameter, origin: placement.origin,
+                          home: screen.displayKey, app: self)
         light.status = currentAggregate
         light.awayMode = awayMode
         lights.append(light)
@@ -296,6 +301,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lights.remove(at: index)
         light.close()
         saveLights()
+    }
+
+    // MARK: - a Light per display
+
+    /// The displays that were connected at the last `reconcileDisplays`. Empty at launch.
+    private var knownDisplays: Set<String> = []
+
+    /// macOS posts this when a display connects or disconnects, and also for a change of
+    /// resolution, arrangement, Dock or menu bar. Those leave the set of Lights as it is.
+    @objc private func screensDidChange(_ notification: Notification) {
+        reconcileDisplays()
+    }
+
+    /// Give each newly connected display a Light, and close the Lights whose Home Display is
+    /// disconnected (see `reconcileLights`). A new Light starts from the Last Placement of its
+    /// display. Lights are added before any closes, so one is always on screen.
+    private func reconcileDisplays() {
+        let screens = NSScreen.screens.compactMap { screen in
+            screen.displayKey.map { (display: $0, screen: screen) }
+        }
+        guard !screens.isEmpty, let source = lights.first else { return }
+        let connected = screens.map(\.display)
+        let plan = reconcileLights(homes: lights.map(\.homeDisplay), connected: connected,
+                                   previous: knownDisplays)
+        knownDisplays = Set(connected)
+
+        let closing = plan.close.map { lights[$0] }
+        for display in plan.add {
+            guard let screen = screens.first(where: { $0.display == display })?.screen else { continue }
+            duplicate(source, on: screen)
+        }
+        closing.forEach(close)
     }
 
     // MARK: - persistence
@@ -317,6 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The user moved or resized `light`: it becomes the Last Placement of its display, and the
     /// set of Lights is saved.
     func lightDidChange(_ light: Light) {
+        light.adoptCurrentDisplay()
         remember(light)
         saveLights()
     }
@@ -328,18 +366,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(placements.plist, forKey: Self.placementsKey)
     }
 
-    /// Recreate the saved Lights, or a single default one on first run. Anything saved for a
-    /// screen that's since been unplugged is placed on the main screen instead, so a Light can
-    /// never come back invisible.
+    /// Recreate the saved Lights, or a single default one on first run. A Light saved for a
+    /// display that is now disconnected is not recreated: it returns from the Last Placement
+    /// when that display connects (see `reconcileDisplays`). If no saved Light is left, the
+    /// default one goes on the main screen, so the app never starts with no Light.
     private func restoreLights() {
         for spec in Self.savedSpecs() {
             let size = LampMetrics.panelSize(diameter: spec.diameter)
-            let origin = Self.onscreenOrigin(spec.origin, size: size)
+            guard let origin = Self.onscreenOrigin(spec.origin, size: size) else { continue }
             let light = Light(diameter: spec.diameter, origin: origin, app: self)
             lights.append(light)
             // A display with no Last Placement yet takes the saved Light that sits on it, so
-            // Lights placed by an earlier version count. A Light that fell back to the main
-            // screen is not where the user put it, so it does not count.
+            // Lights placed by an earlier version count. A Light with no saved position is
+            // not where the user put it, so it does not count.
             if origin == spec.origin, let display = light.panelScreen?.displayKey,
                !placements.has(display: display) {
                 remember(light)
@@ -369,14 +408,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                          y: defaults.double(forKey: "originY")), diameter)]
     }
 
-    /// Keep a restored origin only if it still lands on a connected screen.
-    private static func onscreenOrigin(_ origin: NSPoint?, size: NSSize) -> NSPoint {
-        let fallbackScreen = NSScreen.main
+    /// A restored origin, kept only if it still lands on a connected screen: nil when it does
+    /// not. A Light saved with no position takes the default position on the main screen.
+    private static func onscreenOrigin(_ origin: NSPoint?, size: NSSize) -> NSPoint? {
         guard let origin else {
-            return fallbackScreen.map { Light.defaultOrigin(on: $0, size: size) } ?? .zero
+            return NSScreen.main.map { Light.defaultOrigin(on: $0, size: size) } ?? .zero
         }
         let frame = NSRect(origin: origin, size: size)
-        if NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) { return origin }
-        return fallbackScreen.map { Light.defaultOrigin(on: $0, size: size) } ?? origin
+        return NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) ? origin : nil
     }
 }
