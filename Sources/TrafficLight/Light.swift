@@ -26,12 +26,17 @@ final class Light {
     }
 
     /// Hidden while this Light sits on the Claude Display (see `claudeDisplay`). The panel
-    /// leaves the screen. Its position, Lamp Diameter and Status stay, and a hidden panel still
-    /// reports its screen.
+    /// becomes transparent and lets each click through to the window below. Its position,
+    /// Lamp Diameter and Status stay.
+    ///
+    /// The panel is not ordered out. In measurements an ordered-out panel stayed in the
+    /// on-screen window list until the Space slide ended, so the Light moved in with the
+    /// Claude window and then went away.
     var hidden = false {
         didSet {
             guard hidden != oldValue else { return }
-            if hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
+            panel.alphaValue = hidden ? 0 : 1
+            panel.ignoresMouseEvents = hidden
         }
     }
 
