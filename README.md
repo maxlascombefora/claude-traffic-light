@@ -34,6 +34,10 @@ The tty check walks the process's parent chain, because Claude Code 2.1.306 runs
 daemon pty, and the overlay keeps only the newest Session record per terminal, because a Claude
 Code restart leaves the old record behind.
 
+With two or more displays connected, the overlay hides the Light on the **Claude Display**: the
+display that holds the active window of the Claude desktop app, while that app is frontmost.
+The Lights on the other displays stay visible. With one display, the Light never hides.
+
 ## Requirements
 
 macOS + a Swift toolchain. Xcode Command Line Tools is enough (`xcode-select --install`);

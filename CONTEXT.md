@@ -118,6 +118,13 @@ stays closed until I connect that display again or start the app again.
 _Avoid_: current screen (macOS moves the window of a disconnected display, so the screen under
 a Light is not always its Home Display), owner.
 
+**Claude Display**:
+The display that holds the active window of the Claude desktop app, while that app is the
+frontmost app and two or more displays are connected. Each Light that has it as Home Display is
+hidden: the app shows the Status of each Session there already. The Lights on the other displays
+stay visible. With one display connected there is no Claude Display, so the Light never hides.
+_Avoid_: active screen (the frontmost app can be another app), main display.
+
 **Lamp Diameter**:
 The size of one lamp, and the only dimension of the Light I can change. Everything else —
 padding, corner rounding, glow — is proportional to it, so resizing is a uniform scale: the

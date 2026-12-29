@@ -413,5 +413,38 @@ check(reconcileLights(homes: [nil, "ext"], connected: ["laptop"], previous: ["la
         == LightReconcile(add: [], close: [1]),
       "a Light with no Home Display is never closed")
 
+print("hide on the Claude Display:")
+let laptopBounds = CGRect(x: 0, y: 0, width: 1512, height: 982)
+let extBounds = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
+let twoDisplays = [(display: "laptop", bounds: laptopBounds), (display: "ext", bounds: extBounds)]
+let windowOnLaptop = CGRect(x: 100, y: 100, width: 1200, height: 800)
+let windowOnExt = CGRect(x: 1800, y: 100, width: 1200, height: 800)
+check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: windowOnLaptop,
+                    displays: twoDisplays) == "laptop",
+      "Claude active on the laptop => the laptop is the Claude Display")
+check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: windowOnExt,
+                    displays: twoDisplays) == "ext",
+      "Claude active on the external display => that display is the Claude Display")
+check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: windowOnLaptop,
+                    displays: [(display: "laptop", bounds: laptopBounds)]) == nil,
+      "one display => no Claude Display, the Light never hides")
+check(claudeDisplay(frontmostBundleId: "com.mitchellh.ghostty", activeWindow: windowOnLaptop,
+                    displays: twoDisplays) == nil,
+      "another app is frontmost => no Claude Display")
+check(claudeDisplay(frontmostBundleId: nil, activeWindow: windowOnLaptop,
+                    displays: twoDisplays) == nil,
+      "no frontmost app => no Claude Display")
+check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: nil,
+                    displays: twoDisplays) == nil,
+      "Claude frontmost with no window on screen => no Claude Display")
+check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId,
+                    activeWindow: CGRect(x: 1300, y: 100, width: 1200, height: 800),
+                    displays: twoDisplays) == "ext",
+      "a window across two displays counts on the display that holds most of it")
+check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId,
+                    activeWindow: CGRect(x: 9000, y: 9000, width: 400, height: 300),
+                    displays: twoDisplays) == nil,
+      "a window outside every display => no Claude Display")
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

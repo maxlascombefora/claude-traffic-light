@@ -25,6 +25,16 @@ final class Light {
         set { view.awayMode = newValue }
     }
 
+    /// Hidden while this Light sits on the Claude Display (see `claudeDisplay`). The panel
+    /// leaves the screen. Its position, Lamp Diameter and Status stay, and a hidden panel still
+    /// reports its screen.
+    var hidden = false {
+        didSet {
+            guard hidden != oldValue else { return }
+            if hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
+        }
+    }
+
     var frame: NSRect { panel.frame }
     /// The screen the Light currently sits on, falling back to the main one while off-screen.
     var screen: NSScreen? { panel.screen ?? NSScreen.main }
@@ -236,5 +246,12 @@ extension NSScreen {
               let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue()
         else { return nil }
         return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    /// The bounds of this display in Core Graphics display coordinates (origin at the top left
+    /// of the main display), the coordinates of the WindowServer window list.
+    var displayBounds: CGRect? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
+            .map { CGDisplayBounds($0.uint32Value) }
     }
 }

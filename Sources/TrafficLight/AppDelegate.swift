@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensDidChange(_:)),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // The 1s poll also applies the rule. This makes a switch of app take effect at once.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(frontmostAppDidChange(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -92,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             light.status = currentAggregate
             light.awayMode = awayMode
         }
+        hideLightsOnClaudeDisplay()
 
         // Warm Session Titles off the main thread: immediately at launch (tick 1), then every
         // ~5s. The Sessions Menu reads only the cache, so it never blocks on disk.
@@ -99,6 +104,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if refreshTick % 5 == 1 {
             warmTitles(for: live)
             scanGhostty()
+        }
+    }
+
+    // MARK: - hide on the Claude Display
+
+    @objc private func frontmostAppDidChange(_ notification: Notification) {
+        hideLightsOnClaudeDisplay()
+    }
+
+    /// Hide each Light whose Home Display is the Claude Display, and show the others (see
+    /// `claudeDisplay`). Runs on each refresh, so the Lights follow a Claude window that moves
+    /// to another display. The window list is read only when the rule can apply: the Claude
+    /// desktop app is frontmost and two or more displays are connected.
+    private func hideLightsOnClaudeDisplay() {
+        let displays = NSScreen.screens.compactMap { screen in
+            screen.displayKey.flatMap { key in
+                screen.displayBounds.map { (display: key, bounds: $0) }
+            }
+        }
+        let front = NSWorkspace.shared.frontmostApplication
+        let canApply = front?.bundleIdentifier == claudeDesktopBundleId && displays.count >= 2
+        let window = canApply ? front.flatMap { FrontWindow.bounds(pid: $0.processIdentifier) } : nil
+        let hide = claudeDisplay(frontmostBundleId: front?.bundleIdentifier, activeWindow: window,
+                                 displays: displays)
+        for light in lights {
+            light.hidden = hide != nil && light.homeDisplay == hide
         }
     }
 
