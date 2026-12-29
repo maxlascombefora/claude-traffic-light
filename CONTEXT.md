@@ -122,7 +122,8 @@ a Light is not always its Home Display), owner.
 The display that holds the active window of the Claude desktop app, while that app is the
 frontmost app. Each Light that has it as Home Display is hidden: the app shows the Status of
 each Session there already. The Lights on the other displays stay visible. With one display
-connected, every Light is hidden while the Claude desktop app is frontmost.
+connected, every Light is hidden while the Claude desktop app is frontmost, also before its
+window is on screen.
 _Avoid_: active screen (the frontmost app can be another app), main display.
 
 **Lamp Diameter**:

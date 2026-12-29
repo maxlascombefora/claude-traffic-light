@@ -436,7 +436,13 @@ check(claudeDisplay(frontmostBundleId: nil, activeWindow: windowOnLaptop,
       "no frontmost app => no Claude Display")
 check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: nil,
                     displays: twoDisplays) == nil,
-      "Claude frontmost with no window on screen => no Claude Display")
+      "two displays, Claude frontmost with no window on screen => no Claude Display")
+check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: nil,
+                    displays: [(display: "laptop", bounds: laptopBounds)]) == "laptop",
+      "one display, Claude frontmost with no window on screen yet => the Light hides at once")
+check(claudeDisplay(frontmostBundleId: "com.mitchellh.ghostty", activeWindow: nil,
+                    displays: [(display: "laptop", bounds: laptopBounds)]) == nil,
+      "one display, another app is frontmost => no Claude Display")
 check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId,
                     activeWindow: CGRect(x: 1300, y: 100, width: 1200, height: 800),
                     displays: twoDisplays) == "ext",
