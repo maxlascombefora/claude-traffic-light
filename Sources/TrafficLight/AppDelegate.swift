@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Hide each Light whose Home Display is the Claude Display, and show the others (see
     /// `claudeDisplay`). Runs on each refresh, so the Lights follow a Claude window that moves
     /// to another display. The window list is read only when the rule can apply: the Claude
-    /// desktop app is frontmost and two or more displays are connected.
+    /// desktop app is frontmost.
     private func hideLightsOnClaudeDisplay() {
         let displays = NSScreen.screens.compactMap { screen in
             screen.displayKey.flatMap { key in
@@ -124,8 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         let front = NSWorkspace.shared.frontmostApplication
-        let canApply = front?.bundleIdentifier == claudeDesktopBundleId && displays.count >= 2
-        let window = canApply ? front.flatMap { FrontWindow.bounds(pid: $0.processIdentifier) } : nil
+        let isClaude = front?.bundleIdentifier == claudeDesktopBundleId
+        let window = isClaude ? front.flatMap { FrontWindow.bounds(pid: $0.processIdentifier) } : nil
         let hide = claudeDisplay(frontmostBundleId: front?.bundleIdentifier, activeWindow: window,
                                  displays: displays)
         for light in lights {

@@ -426,8 +426,8 @@ check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: wind
                     displays: twoDisplays) == "ext",
       "Claude active on the external display => that display is the Claude Display")
 check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: windowOnLaptop,
-                    displays: [(display: "laptop", bounds: laptopBounds)]) == nil,
-      "one display => no Claude Display, the Light never hides")
+                    displays: [(display: "laptop", bounds: laptopBounds)]) == "laptop",
+      "one display => it is the Claude Display, the only Light hides")
 check(claudeDisplay(frontmostBundleId: "com.mitchellh.ghostty", activeWindow: windowOnLaptop,
                     displays: twoDisplays) == nil,
       "another app is frontmost => no Claude Display")

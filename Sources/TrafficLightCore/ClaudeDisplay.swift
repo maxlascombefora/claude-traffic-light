@@ -12,12 +12,11 @@ public let claudeDesktopBundleId = "com.anthropic.claudefordesktop"
 /// in the same coordinates as `activeWindow`.
 ///
 /// - nil when the frontmost app is not the Claude desktop app, or it has no window on screen.
-/// - nil with fewer than two displays, so the Light on the only display never hides.
+/// - With one display, that display is the Claude Display, so the only Light hides too.
 /// - A window that spans displays counts on the display that holds most of it.
 public func claudeDisplay(frontmostBundleId: String?, activeWindow: CGRect?,
                           displays: [(display: String, bounds: CGRect)]) -> String? {
-    guard frontmostBundleId == claudeDesktopBundleId, displays.count >= 2,
-          let window = activeWindow else { return nil }
+    guard frontmostBundleId == claudeDesktopBundleId, let window = activeWindow else { return nil }
     var best: (display: String, area: CGFloat)?
     for entry in displays {
         let overlap = entry.bounds.intersection(window)
