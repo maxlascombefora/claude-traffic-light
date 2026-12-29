@@ -32,13 +32,33 @@ final class Light {
     /// The panel is not ordered out. In measurements an ordered-out panel stayed in the
     /// on-screen window list until the Space slide ended, so the Light moved in with the
     /// Claude window and then went away.
+    ///
+    /// The Light hides at once and shows again after `showDelay`. Without the delay, a switch
+    /// from the Claude desktop app to an app on another Space showed the Light, moved it off
+    /// screen, and moved it in again with the new Space. A Light that must hide again during
+    /// the delay stays hidden.
     var hidden = false {
         didSet {
             guard hidden != oldValue else { return }
-            panel.alphaValue = hidden ? 0 : 1
-            panel.ignoresMouseEvents = hidden
+            pendingShow?.cancel()
+            pendingShow = nil
+            if hidden {
+                panel.alphaValue = 0
+                panel.ignoresMouseEvents = true
+                return
+            }
+            let show = DispatchWorkItem { [weak self] in
+                guard let self, !self.hidden else { return }
+                self.panel.alphaValue = 1
+                self.panel.ignoresMouseEvents = false
+            }
+            pendingShow = show
+            DispatchQueue.main.asyncAfter(deadline: .now() + Light.showDelay, execute: show)
         }
     }
+    /// How long a hidden Light waits before it shows again, in seconds.
+    static let showDelay: TimeInterval = 1.0
+    private var pendingShow: DispatchWorkItem?
 
     var frame: NSRect { panel.frame }
     /// The screen the Light currently sits on, falling back to the main one while off-screen.

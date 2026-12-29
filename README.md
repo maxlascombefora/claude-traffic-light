@@ -37,6 +37,8 @@ Code restart leaves the old record behind.
 The overlay hides the Light on the **Claude Display**: the display that holds the active window
 of the Claude desktop app, while that app is frontmost. The Lights on the other displays stay
 visible. With one display, the Light hides each time the Claude desktop app is frontmost.
+A hidden Light shows again 1 second after the rule stops, so it does not flash while the Spaces
+slide.
 
 ## Requirements
 
