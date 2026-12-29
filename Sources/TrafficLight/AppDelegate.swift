@@ -69,10 +69,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensDidChange(_:)),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        // The 1s poll also applies the rule. This makes a switch of app take effect at once.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(frontmostAppDidChange(_:)),
-            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        // The 1s poll also applies the rule. These make a switch of app or Space take effect
+        // sooner.
+        for name in [NSWorkspace.didActivateApplicationNotification,
+                     NSWorkspace.activeSpaceDidChangeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(frontmostAppDidChange(_:)), name: name, object: nil)
+        }
 
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -109,8 +112,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - hide on the Claude Display
 
+    /// The frontmost app or the active Space changed. Apply the rule now, then again shortly
+    /// after: a switch to an app on another Space activates the app first, and its window comes
+    /// on screen only while the Spaces slide.
     @objc private func frontmostAppDidChange(_ notification: Notification) {
         hideLightsOnClaudeDisplay()
+        for delay in [0.15, 0.35, 0.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.hideLightsOnClaudeDisplay()
+            }
+        }
     }
 
     /// Hide each Light whose Home Display is the Claude Display, and show the others (see
