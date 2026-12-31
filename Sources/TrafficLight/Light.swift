@@ -36,7 +36,7 @@ final class Light {
     }
 
     /// The alpha of a see-through Light.
-    static let seeThroughAlpha: CGFloat = 0.3
+    static let seeThroughAlpha: CGFloat = 0.15
 
     /// Set the panel alpha from the Claude Display rule and the Status. The change is
     /// immediate in both directions.
