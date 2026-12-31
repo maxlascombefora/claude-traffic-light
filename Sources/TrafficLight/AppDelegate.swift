@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             light.status = currentAggregate
             light.awayMode = awayMode
         }
-        hideLightsOnClaudeDisplay()
+        markLightsOnClaudeDisplay()
 
         // Warm Session Titles off the main thread: immediately at launch (tick 1), then every
         // ~5s. The Sessions Menu reads only the cache, so it never blocks on disk.
@@ -110,25 +110,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - hide on the Claude Display
+    // MARK: - see-through on the Claude Display
 
     /// The frontmost app or the active Space changed. Apply the rule now, then again shortly
     /// after: a switch to an app on another Space activates the app first, and its window comes
     /// on screen only while the Spaces slide.
     @objc private func frontmostAppDidChange(_ notification: Notification) {
-        hideLightsOnClaudeDisplay()
+        markLightsOnClaudeDisplay()
         for delay in [0.15, 0.35, 0.6] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.hideLightsOnClaudeDisplay()
+                self?.markLightsOnClaudeDisplay()
             }
         }
     }
 
-    /// Hide each Light whose Home Display is the Claude Display, and show the others (see
-    /// `claudeDisplay`). Runs on each refresh, so the Lights follow a Claude window that moves
-    /// to another display. The window list is read only when the rule needs it: the Claude
+    /// Tell each Light whether its Home Display is the Claude Display (see `claudeDisplay`).
+    /// The Light sets its own opacity from that and from its Status. Runs on each refresh, so
+    /// the Lights follow a Claude window that moves to another display. The window list is read only when the rule needs it: the Claude
     /// desktop app is frontmost and two or more displays are connected.
-    private func hideLightsOnClaudeDisplay() {
+    private func markLightsOnClaudeDisplay() {
         let displays = NSScreen.screens.compactMap { screen in
             screen.displayKey.flatMap { key in
                 screen.displayBounds.map { (display: key, bounds: $0) }
@@ -137,10 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let front = NSWorkspace.shared.frontmostApplication
         let needsWindow = front?.bundleIdentifier == claudeDesktopBundleId && displays.count >= 2
         let window = needsWindow ? front.flatMap { FrontWindow.bounds(pid: $0.processIdentifier) } : nil
-        let hide = claudeDisplay(frontmostBundleId: front?.bundleIdentifier, activeWindow: window,
-                                 displays: displays)
+        let claude = claudeDisplay(frontmostBundleId: front?.bundleIdentifier, activeWindow: window,
+                                   displays: displays)
         for light in lights {
-            light.hidden = hide != nil && light.homeDisplay == hide
+            light.onClaudeDisplay = claude != nil && light.homeDisplay == claude
         }
     }
 

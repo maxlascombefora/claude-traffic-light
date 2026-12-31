@@ -190,7 +190,7 @@ final class LampView: NSView {
     /// Sets the cursor for the region under the pointer, or the arrow when the pointer is
     /// not on the Light.
     private func setHoverCursor() {
-        guard let window, !window.ignoresMouseEvents else { return }  // a hidden Light sets no cursor
+        guard let window else { return }
         let local = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         if bounds.contains(local) {
             cursor(for: region(at: local), dragging: false).set()
@@ -226,7 +226,6 @@ final class LampView: NSView {
 
     /// A resize can take the pointer out of the view. The drag keeps its cursor until release.
     override func mouseExited(with event: NSEvent) {
-        guard window?.ignoresMouseEvents != true else { return }
         if dragRegion == nil { NSCursor.arrow.set() }
     }
 

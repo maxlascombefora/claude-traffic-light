@@ -17,7 +17,10 @@ final class Light {
 
     var status: Status {
         get { view.status }
-        set { view.status = newValue }
+        set {
+            view.status = newValue
+            applyOpacity()
+        }
     }
 
     var awayMode: Bool {
@@ -25,40 +28,23 @@ final class Light {
         set { view.awayMode = newValue }
     }
 
-    /// Hidden while this Light sits on the Claude Display (see `claudeDisplay`). The panel
-    /// becomes transparent and lets each click through to the window below. Its position,
-    /// Lamp Diameter and Status stay.
-    ///
-    /// The panel is not ordered out. In measurements an ordered-out panel stayed in the
-    /// on-screen window list until the Space slide ended, so the Light moved in with the
-    /// Claude window and then went away.
-    ///
-    /// The Light hides at once and shows again after `showDelay`. Without the delay, a switch
-    /// from the Claude desktop app to an app on another Space showed the Light, moved it off
-    /// screen, and moved it in again with the new Space. A Light that must hide again during
-    /// the delay stays hidden.
-    var hidden = false {
-        didSet {
-            guard hidden != oldValue else { return }
-            pendingShow?.cancel()
-            pendingShow = nil
-            if hidden {
-                panel.alphaValue = 0
-                panel.ignoresMouseEvents = true
-                return
-            }
-            let show = DispatchWorkItem { [weak self] in
-                guard let self, !self.hidden else { return }
-                self.panel.alphaValue = 1
-                self.panel.ignoresMouseEvents = false
-            }
-            pendingShow = show
-            DispatchQueue.main.asyncAfter(deadline: .now() + Light.showDelay, execute: show)
-        }
+    /// True while this Light sits on the Claude Display (see `claudeDisplay`). The Light is
+    /// then see-through, unless its Status is red or yellow (see `lightIsSeeThrough`). The
+    /// panel stays in place and takes each click, so its position, Lamp Diameter and menu stay.
+    var onClaudeDisplay = false {
+        didSet { applyOpacity() }
     }
-    /// How long a hidden Light waits before it shows again, in seconds.
-    static let showDelay: TimeInterval = 1.0
-    private var pendingShow: DispatchWorkItem?
+
+    /// The alpha of a see-through Light.
+    static let seeThroughAlpha: CGFloat = 0.3
+
+    /// Set the panel alpha from the Claude Display rule and the Status. The change is
+    /// immediate in both directions.
+    private func applyOpacity() {
+        let alpha = lightIsSeeThrough(onClaudeDisplay: onClaudeDisplay, status: status)
+            ? Light.seeThroughAlpha : 1
+        if panel.alphaValue != alpha { panel.alphaValue = alpha }
+    }
 
     var frame: NSRect { panel.frame }
     /// The screen the Light currently sits on, falling back to the main one while off-screen.

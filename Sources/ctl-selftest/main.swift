@@ -413,7 +413,7 @@ check(reconcileLights(homes: [nil, "ext"], connected: ["laptop"], previous: ["la
         == LightReconcile(add: [], close: [1]),
       "a Light with no Home Display is never closed")
 
-print("hide on the Claude Display:")
+print("see-through on the Claude Display:")
 let laptopBounds = CGRect(x: 0, y: 0, width: 1512, height: 982)
 let extBounds = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
 let twoDisplays = [(display: "laptop", bounds: laptopBounds), (display: "ext", bounds: extBounds)]
@@ -427,7 +427,7 @@ check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: wind
       "Claude active on the external display => that display is the Claude Display")
 check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: windowOnLaptop,
                     displays: [(display: "laptop", bounds: laptopBounds)]) == "laptop",
-      "one display => it is the Claude Display, the only Light hides")
+      "one display => it is the Claude Display, the only Light is see-through")
 check(claudeDisplay(frontmostBundleId: "com.mitchellh.ghostty", activeWindow: windowOnLaptop,
                     displays: twoDisplays) == nil,
       "another app is frontmost => no Claude Display")
@@ -439,7 +439,7 @@ check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: nil,
       "two displays, Claude frontmost with no window on screen => no Claude Display")
 check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId, activeWindow: nil,
                     displays: [(display: "laptop", bounds: laptopBounds)]) == "laptop",
-      "one display, Claude frontmost with no window on screen yet => the Light hides at once")
+      "one display, Claude frontmost with no window on screen yet => the Light is see-through at once")
 check(claudeDisplay(frontmostBundleId: "com.mitchellh.ghostty", activeWindow: nil,
                     displays: [(display: "laptop", bounds: laptopBounds)]) == nil,
       "one display, another app is frontmost => no Claude Display")
@@ -451,6 +451,17 @@ check(claudeDisplay(frontmostBundleId: claudeDesktopBundleId,
                     activeWindow: CGRect(x: 9000, y: 9000, width: 400, height: 300),
                     displays: twoDisplays) == nil,
       "a window outside every display => no Claude Display")
+
+check(lightIsSeeThrough(onClaudeDisplay: true, status: .working),
+      "green on the Claude Display => see-through")
+check(lightIsSeeThrough(onClaudeDisplay: true, status: .idle),
+      "dim on the Claude Display => see-through")
+check(!lightIsSeeThrough(onClaudeDisplay: true, status: .blocked),
+      "red on the Claude Display => opaque")
+check(!lightIsSeeThrough(onClaudeDisplay: true, status: .yourTurn),
+      "yellow on the Claude Display => opaque")
+check(Status.allCases.allSatisfy { !lightIsSeeThrough(onClaudeDisplay: false, status: $0) },
+      "not on the Claude Display => opaque for each Status")
 
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
