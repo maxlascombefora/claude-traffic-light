@@ -38,12 +38,25 @@ final class Light {
     /// The alpha of a see-through Light.
     static let seeThroughAlpha: CGFloat = 0.15
 
-    /// Set the panel alpha from the Claude Display rule and the Status. The change is
-    /// immediate in both directions.
+    /// How long the Light takes to change between see-through and opaque, in seconds.
+    static let fadeDuration: TimeInterval = 0.25
+    /// The alpha that the panel has or fades to. The panel alpha itself is between two
+    /// values during a fade.
+    private var targetAlpha: CGFloat = 1
+
+    /// Set the panel alpha from the Claude Display rule and the Status. The change starts at
+    /// once in both directions and fades over `fadeDuration`. A new change during a fade
+    /// starts from the alpha that the panel has at that moment.
     private func applyOpacity() {
         let alpha = lightIsSeeThrough(onClaudeDisplay: onClaudeDisplay, status: status)
             ? Light.seeThroughAlpha : 1
-        if panel.alphaValue != alpha { panel.alphaValue = alpha }
+        guard alpha != targetAlpha else { return }
+        targetAlpha = alpha
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Light.fadeDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().alphaValue = alpha
+        }
     }
 
     var frame: NSRect { panel.frame }
